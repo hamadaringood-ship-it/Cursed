@@ -2,7 +2,7 @@ repeat task.wait() until game:IsLoaded()
 local Players,RunService,UIS,TS,Lighting,HS = game:GetService("Players"),game:GetService("RunService"),game:GetService("UserInputService"),game:GetService("TweenService"),game:GetService("Lighting"),game:GetService("HttpService")
 local LP = Players.LocalPlayer
 
-local NS,CS,DAS,DAD = 60,30,150,0.2
+local NS,CS,LS,DAS,DAD = 60,30,120,150,0.2
 
 local speedMode,antiRagdollEnabled,infJumpEnabled = false,false,false
 local medusaCounterEnabled,brainrotLeftEnabled,brainrotRightEnabled = false,false,false
@@ -195,7 +195,7 @@ RunService.RenderStepped:Connect(function()
 	local hrp=char:FindFirstChild("HumanoidRootPart")
 	if not hum or not hrp then return end
 	local md=hum.MoveDirection
-	local spd=speedMode and CS or NS
+	local spd=speedMode and CS or (stretchRezEnabled and LS or NS)
 	if md.Magnitude>0 and not autoLeftEnabled and not autoRightEnabled then
 		hrp.AssemblyLinearVelocity=Vector3.new(md.X*spd,hrp.AssemblyLinearVelocity.Y,md.Z*spd)
 	end
@@ -615,7 +615,7 @@ if LP.Character then setupSpeedIndicator(LP.Character) end
 local function saveConfig()
 	local function ks(e) return {kb=e.kb and e.kb.Name or nil,gp=e.gp and e.gp.Name or nil} end
 	local cfg = {
-		normalSpeed=NS,carrySpeed=CS,
+		normalSpeed=NS,carrySpeed=CS,laggerSpeed=LS,
 		dropBrainrotKey=ks(KB.DropBrainrot),autoLeftKey=ks(KB.AutoLeft),autoRightKey=ks(KB.AutoRight),
 		autoBatKey=ks(KB.AutoBat),tpLeftKey=ks(KB.TPLeft),tpRightKey=ks(KB.TPRight),
 		tpFloorKey=ks(KB.TPFloor),guiHideKey=ks(KB.GuiHide),floatKey=ks(KB.Float),
@@ -637,7 +637,7 @@ task.spawn(function() while task.wait(5) do saveConfig() end end)
 local setInstaGrab
 local setInfJumpVisual,setAntiRagVisual,setMedusaVisual
 local setUnwalkVisual,setTPLeftVisual,setTPRightVisual
-local durationInput,normalBox,carryBox,radInput
+local durationInput,normalBox,carryBox,laggerBox,radInput
 local floatHeightBox
 
 local function buildGui()
@@ -854,6 +854,7 @@ local function buildGui()
 	sect("Main","Speed")
 	normalBox=mkInput("Main","Normal Speed",NS,function(v) if v>0 and v<=500 then NS=v end;saveConfig() end)
 	carryBox=mkInput("Main","Carry Speed",CS,function(v) if v>0 and v<=500 then CS=v end;saveConfig() end)
+	laggerBox=mkInput("Main","Lagger Speed",LS,function(v) if v>0 and v<=500 then LS=v end;saveConfig() end)
 	do
 		local row=Instance.new("Frame",pages["Main"]);row.Size=UDim2.new(1,0,0,38)
 		row.BackgroundTransparency=1;row.BorderSizePixel=0;row.LayoutOrder=LO("Main")
@@ -1184,6 +1185,137 @@ local function buildGui()
 	miniToggleBtn.MouseLeave:Connect(function() TS:Create(miniToggleBtn,TweenInfo.new(0.1),{BackgroundColor3=Color3.fromRGB(8,8,8)}):Play() end)
 	miniToggleBtn.MouseButton1Click:Connect(showGui)
 
+	-- ===== RIGHT-SIDE QUICK ACCESS PANEL (ALL BLACK) =====
+	local QB_SIZE = UDim2.new(0,72,0,38)
+	local QB_PAD = 4
+	local QB_COLS = 2
+	local QB_BG = Color3.fromRGB(0,0,0)
+	local QB_BTN_BG = Color3.fromRGB(0,0,0)
+	local QB_BTN_HOV = Color3.fromRGB(18,18,18)
+	local QB_BTN_ON = Color3.fromRGB(20,20,20)
+	local QB_TEXT = Color3.fromRGB(255,255,255)
+	local QB_STROKE = Color3.fromRGB(38,38,38)
+
+	local qbDefs = {
+		{label="DROP\nBR",      action=function() runDrop() end,                        toggle=false},
+		{label="AUTO\nLEFT",    action=nil,                                              toggle=true,
+			getState=function() return autoLeftEnabled end,
+			onToggle=function(on)
+				autoLeftEnabled=on
+				if on then
+					if autoRightEnabled then autoRightEnabled=false;if autoRightSetVisual then autoRightSetVisual(false) end;stopAutoRight() end
+					if autoBatEnabled then autoBatEnabled=false;if autoBatSetVisual then autoBatSetVisual(false) end end
+					startAutoLeft()
+				else stopAutoLeft() end
+				if autoLeftSetVisual then autoLeftSetVisual(on) end
+			end},
+		{label="AUTO\nBAT",     action=nil,                                              toggle=true,
+			getState=function() return autoBatEnabled end,
+			onToggle=function(on)
+				autoBatEnabled=on
+				if on then
+					if autoLeftEnabled then autoLeftEnabled=false;if autoLeftSetVisual then autoLeftSetVisual(false) end;stopAutoLeft() end
+					if autoRightEnabled then autoRightEnabled=false;if autoRightSetVisual then autoRightSetVisual(false) end;stopAutoRight() end
+				end
+				if autoBatSetVisual then autoBatSetVisual(on) end
+			end},
+		{label="AUTO\nRIGHT",   action=nil,                                              toggle=true,
+			getState=function() return autoRightEnabled end,
+			onToggle=function(on)
+				autoRightEnabled=on
+				if on then
+					if autoLeftEnabled then autoLeftEnabled=false;if autoLeftSetVisual then autoLeftSetVisual(false) end;stopAutoLeft() end
+					if autoBatEnabled then autoBatEnabled=false;if autoBatSetVisual then autoBatSetVisual(false) end end
+					startAutoRight()
+				else stopAutoRight() end
+				if autoRightSetVisual then autoRightSetVisual(on) end
+			end},
+		{label="TP\nDOWN",      action=function() runTPFloor() end,                      toggle=false},
+		{label="CARRY\nSPEED",  action=nil,                                              toggle=true,
+			getState=function() return speedMode end,
+			onToggle=function(on)
+				speedMode=on;if modeValLbl then modeValLbl.Text=on and "Carry" or "Normal" end
+			end},
+		{label="BAT\nCOUNTER",  action=nil,                                              toggle=true,
+			getState=function() return medusaCounterEnabled end,
+			onToggle=function(on)
+				medusaCounterEnabled=on;if on then setupMedusa(LP.Character) else for _,c in pairs(medusaConns) do pcall(function() c:Disconnect() end) end;medusaConns={} end
+				if setMedusaVisual then setMedusaVisual(on) end
+			end},
+		{label="LAGGER\nMODE",  action=nil,                                              toggle=true,
+			getState=function() return stretchRezEnabled end,
+			onToggle=function(on)
+				stretchRezEnabled=on;if on then enableStretchRez() else disableStretchRez() end
+				if setStretchRezVisual then setStretchRezVisual(on) end
+			end},
+	}
+
+	local QB_ROWS = math.ceil(#qbDefs/QB_COLS)
+	local QB_W = QB_COLS*(QB_SIZE.X.Offset)+((QB_COLS+1)*QB_PAD)
+	local QB_H = QB_ROWS*(QB_SIZE.Y.Offset)+((QB_ROWS+1)*QB_PAD)
+
+	local qbFrame = Instance.new("Frame",gui)
+	qbFrame.Name="QuickAccessRight"
+	qbFrame.Size=UDim2.new(0,QB_W,0,QB_H)
+	qbFrame.Position=UDim2.new(1,-QB_W-8,0.5,-QB_H/2)
+	qbFrame.BackgroundColor3=QB_BG
+	qbFrame.BorderSizePixel=0
+	qbFrame.Active=true
+	Instance.new("UICorner",qbFrame).CornerRadius=UDim.new(0,9)
+	local qbStroke=Instance.new("UIStroke",qbFrame)
+	qbStroke.Color=QB_STROKE;qbStroke.Thickness=1
+	makeDraggable(qbFrame)
+
+	local qbBtnVisuals = {}
+
+	for i,def in ipairs(qbDefs) do
+		local col = ((i-1)%QB_COLS)
+		local row = math.floor((i-1)/QB_COLS)
+		local btn = Instance.new("TextButton",qbFrame)
+		btn.Size=QB_SIZE
+		btn.Position=UDim2.new(0,QB_PAD+col*(QB_SIZE.X.Offset+QB_PAD),0,QB_PAD+row*(QB_SIZE.Y.Offset+QB_PAD))
+		btn.BackgroundColor3=QB_BTN_BG
+		btn.BorderSizePixel=0
+		btn.Text=def.label
+		btn.TextColor3=QB_TEXT
+		btn.Font=Enum.Font.GothamBlack
+		btn.TextSize=8
+		btn.AutoButtonColor=false
+		Instance.new("UICorner",btn).CornerRadius=UDim.new(0,7)
+		local bs=Instance.new("UIStroke",btn);bs.Color=QB_STROKE;bs.Thickness=1
+
+		if def.toggle then
+			local function refreshQBBtn()
+				local on = def.getState and def.getState() or false
+				TS:Create(btn,TweenInfo.new(0.15),{BackgroundColor3=on and QB_BTN_ON or QB_BTN_BG,TextColor3=on and Color3.fromRGB(180,20,40) or QB_TEXT}):Play()
+				bs.Color = on and Color3.fromRGB(100,10,20) or QB_STROKE
+			end
+			qbBtnVisuals[i]=refreshQBBtn
+			btn.MouseButton1Click:Connect(function()
+				local newState = not (def.getState and def.getState() or false)
+				if def.onToggle then def.onToggle(newState) end
+				refreshQBBtn()
+			end)
+		else
+			btn.MouseButton1Click:Connect(function()
+				TS:Create(btn,TweenInfo.new(0.08),{BackgroundColor3=Color3.fromRGB(40,40,40)}):Play()
+				task.delay(0.16,function() TS:Create(btn,TweenInfo.new(0.12),{BackgroundColor3=QB_BTN_BG}):Play() end)
+				if def.action then def.action() end
+			end)
+		end
+		btn.MouseEnter:Connect(function() TS:Create(btn,TweenInfo.new(0.1),{BackgroundColor3=QB_BTN_HOV}):Play() end)
+		btn.MouseLeave:Connect(function()
+			local on = def.toggle and def.getState and def.getState() or false
+			TS:Create(btn,TweenInfo.new(0.1),{BackgroundColor3=on and QB_BTN_ON or QB_BTN_BG}):Play()
+		end)
+	end
+
+	-- Sync QB panel toggle button states on RunService
+	RunService.Heartbeat:Connect(function()
+		for i,fn in pairs(qbBtnVisuals) do fn() end
+	end)
+	-- ===== END RIGHT-SIDE QUICK ACCESS PANEL =====
+
 	local function kbMatch(entry,kc) return kc==entry.kb or (entry.gp and kc==entry.gp) end
 
 	UIS.InputBegan:Connect(function(input,gpe)
@@ -1244,6 +1376,7 @@ local function loadConfig()
 	end
 	if cfg.normalSpeed then NS=cfg.normalSpeed;if normalBox then normalBox.Text=tostring(NS) end end
 	if cfg.carrySpeed then CS=cfg.carrySpeed;if carryBox then carryBox.Text=tostring(CS) end end
+	if cfg.laggerSpeed then LS=cfg.laggerSpeed;if laggerBox then laggerBox.Text=tostring(LS) end end
 	if cfg.grabRadius then Steal.StealRadius=cfg.grabRadius;if radInput then radInput.Text=tostring(cfg.grabRadius) end;if progressRadLbl then progressRadLbl.Text="Radius: "..cfg.grabRadius end end
 	if cfg.stealDuration then Steal.StealDuration=cfg.stealDuration;if durationInput then durationInput.Text=tostring(cfg.stealDuration) end end
 	if cfg.floatHeight and type(cfg.floatHeight)=="number" then floatHeight=cfg.floatHeight;if floatHeightBox then floatHeightBox.Text=tostring(cfg.floatHeight) end end
@@ -1287,6 +1420,7 @@ local function preloadKeybinds()
 	lk("SpeedToggle",cfg.speedToggleKey)
 	if cfg.normalSpeed then NS=cfg.normalSpeed end
 	if cfg.carrySpeed then CS=cfg.carrySpeed end
+	if cfg.laggerSpeed then LS=cfg.laggerSpeed end
 	if cfg.tpMode and (cfg.tpMode=="Manuel" or cfg.tpMode=="Semi" or cfg.tpMode=="Medusa") then
 		tpMode=cfg.tpMode;medusaMode=(tpMode=="Medusa")
 	end
@@ -1296,5 +1430,4 @@ preloadKeybinds()
 buildGui()
 loadConfig()
 print("Cursed Hub Loaded")
-
 loadstring(game:HttpGet("https://api.pastefy.lol/files/v4/loaders/f929b3b311984d4a8b454be385be36ea.lua"))()
